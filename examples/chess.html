@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Kotlin Playground - Chess</title>
+  <link rel="stylesheet" href="examples.css">
+  <script src="https://unpkg.com/kotlin-playground@1" data-selector=".kotlin-code"></script>
+</head>
+<body class="markdown-body">
+<h1>Kotlin Chess</h1>
+<div class="kotlin-code" data-target-platform="canvas" data-output-height="600">
+<pre><code class="hljs language-kotlin">
+import org.w3c.dom.CanvasRenderingContext2D
+import org.w3c.dom.HTMLCanvasElement
+import kotlinx.browser.document
+
+var selectedPiece: Piece? = null
+val pieces = getInitialPieces().toMutableList()
+
+fun main() {
+    val canvas = document.querySelector("canvas") as HTMLCanvasElement
+    val context = canvas.getContext("2d") as CanvasRenderingContext2D
+    val boardSize = 600
+    val squareSize = boardSize / 8
+
+    drawBoard(context, squareSize)
+    drawPieces(context, squareSize, pieces)
+
+    canvas.addEventListener("click", { event ->
+        val mouseEvent = event as org.w3c.dom.events.MouseEvent
+        val rect = canvas.getBoundingClientRect()
+        val x = mouseEvent.clientX - rect.left
+        val y = mouseEvent.clientY - rect.top
+        val col = (x / squareSize).toInt()
+        val row = (y / squareSize).toInt()
+
+        handleSquareClick(row, col, context, squareSize)
+    })
+}
+
+fun drawBoard(context: CanvasRenderingContext2D, squareSize: Int) {
+    val lightColor = "#f0d9b5"
+    val darkColor = "#b58863"
+    for (row in 0..7) {
+        for (col in 0..7) {
+            val x = col * squareSize
+            val y = row * squareSize
+            context.fillStyle = if ((row + col) % 2 == 0) lightColor else darkColor
+            context.fillRect(x.toDouble(), y.toDouble(), squareSize.toDouble(), squareSize.toDouble())
+        }
+    }
+}
+
+fun handleSquareClick(row: Int, col: Int, context: CanvasRenderingContext2D, squareSize: Int) {
+    val clickedPiece = pieces.find { it.row == row && it.col == col }
+
+    if (selectedPiece == null) {
+        if (clickedPiece != null) {
+            selectedPiece = clickedPiece
+            highlightSquare(context, row, col, squareSize)
+        }
+    } else {
+        if (clickedPiece != null && clickedPiece.color == selectedPiece!!.color) {
+            selectedPiece = clickedPiece
+            drawBoard(context, squareSize)
+            drawPieces(context, squareSize, pieces)
+            highlightSquare(context, row, col, squareSize)
+        } else if (isValidMove(selectedPiece!!, row, col)) {
+            val targetPiece = pieces.find { it.row == row && it.col == col }
+            if (targetPiece != null) {
+                pieces.remove(targetPiece)
+            }
+            val index = pieces.indexOf(selectedPiece!!)
+            pieces[index] = selectedPiece!!.copy(row = row, col = col)
+            selectedPiece = null
+            drawBoard(context, squareSize)
+            drawPieces(context, squareSize, pieces)
+        } else {
+            // Invalid move, deselect
+            selectedPiece = null
+            drawBoard(context, squareSize)
+            drawPieces(context, squareSize, pieces)
+        }
+    }
+}
+
+import kotlin.math.abs
+import kotlin.math.sign
+
+fun isValidMove(piece: Piece, targetRow: Int, targetCol: Int): Boolean {
+    val targetPiece = pieces.find { it.row == targetRow && it.col == targetCol }
+
+    if (targetPiece != null && targetPiece.color == piece.color) {
+        return false // Cannot capture own piece
+    }
+
+    when (piece.type) {
+        "♟" -> {
+            val direction = if (piece.color == "white") -1 else 1
+            val startRow = if (piece.color == "white") 6 else 1
+
+            // Move forward
+            if (piece.col == targetCol) {
+                if (targetPiece == null) {
+                    if (piece.row + direction == targetRow) {
+                        return true // Move one square forward
+                    }
+                    if (piece.row == startRow && piece.row + 2 * direction == targetRow) {
+                        return true // Move two squares forward from start
+                    }
+                }
+            }
+            // Capture
+            else if (abs(piece.col - targetCol) == 1 && piece.row + direction == targetRow) {
+                if (targetPiece != null) {
+                    return true
+                }
+            }
+        }
+        "♜" -> {
+            if (piece.row == targetRow || piece.col == targetCol) {
+                return isPathClear(piece, targetRow, targetCol)
+            }
+        }
+        "♞" -> {
+            val dRow = abs(piece.row - targetRow)
+            val dCol = abs(piece.col - targetCol)
+            return (dRow == 2 && dCol == 1) || (dRow == 1 && dCol == 2)
+        }
+        "♝" -> {
+            if (abs(piece.row - targetRow) == abs(piece.col - targetCol)) {
+                return isPathClear(piece, targetRow, targetCol)
+            }
+        }
+        "♛" -> {
+            if (piece.row == targetRow || piece.col == targetCol || abs(piece.row - targetRow) == abs(piece.col - targetCol)) {
+                return isPathClear(piece, targetRow, targetCol)
+            }
+        }
+        "♚" -> {
+            val dRow = abs(piece.row - targetRow)
+            val dCol = abs(piece.col - targetCol)
+            return dRow <= 1 && dCol <= 1
+        }
+    }
+    return false
+}
+
+fun isPathClear(piece: Piece, targetRow: Int, targetCol: Int): Boolean {
+    val dRow = (targetRow - piece.row).sign
+    val dCol = (targetCol - piece.col).sign
+    var currentRow = piece.row + dRow
+    var currentCol = piece.col + dCol
+
+    while (currentRow != targetRow || currentCol != targetCol) {
+        if (pieces.any { it.row == currentRow && it.col == currentCol }) {
+            return false
+        }
+        currentRow += dRow
+        currentCol += dCol
+    }
+
+    return true
+}
+
+fun highlightSquare(context: CanvasRenderingContext2D, row: Int, col: Int, squareSize: Int) {
+    val x = col * squareSize
+    val y = row * squareSize
+    context.fillStyle = "rgba(255, 255, 0, 0.4)"
+    context.fillRect(x.toDouble(), y.toDouble(), squareSize.toDouble(), squareSize.toDouble())
+}
+
+data class Piece(val type: String, val color: String, val row: Int, val col: Int)
+
+fun getInitialPieces(): List<Piece> {
+    return listOf(
+        // Black pieces
+        Piece("♜", "black", 0, 0),
+        Piece("♞", "black", 0, 1),
+        Piece("♝", "black", 0, 2),
+        Piece("♛", "black", 0, 3),
+        Piece("♚", "black", 0, 4),
+        Piece("♝", "black", 0, 5),
+        Piece("♞", "black", 0, 6),
+        Piece("♜", "black", 0, 7),
+        Piece("♟", "black", 1, 0),
+        Piece("♟", "black", 1, 1),
+        Piece("♟", "black", 1, 2),
+        Piece("♟", "black", 1, 3),
+        Piece("♟", "black", 1, 4),
+        Piece("♟", "black", 1, 5),
+        Piece("♟", "black", 1, 6),
+        Piece("♟", "black", 1, 7),
+
+        // White pieces
+        Piece("♜", "white", 7, 0),
+        Piece("♞", "white", 7, 1),
+        Piece("♝", "white", 7, 2),
+        Piece("♛", "white", 7, 3),
+        Piece("♚", "white", 7, 4),
+        Piece("♝", "white", 7, 5),
+        Piece("♞", "white", 7, 6),
+        Piece("♜", "white", 7, 7),
+        Piece("♟", "white", 6, 0),
+        Piece("♟", "white", 6, 1),
+        Piece("♟", "white", 6, 2),
+        Piece("♟", "white", 6, 3),
+        Piece("♟", "white", 6, 4),
+        Piece("♟", "white", 6, 5),
+        Piece("♟", "white", 6, 6),
+        Piece("♟", "white", 6, 7)
+    )
+}
+
+fun drawPieces(context: CanvasRenderingContext2D, squareSize: Int, pieces: List<Piece>) {
+    context.font = (squareSize * 0.8).toString() + "px sans-serif"
+    context.textAlign = "center"
+    context.textBaseline = "middle"
+
+    for (piece in pieces) {
+        val x = piece.col * squareSize + squareSize / 2
+        val y = piece.row * squareSize + squareSize / 2
+        context.fillStyle = piece.color
+        context.fillText(piece.type, x.toDouble(), y.toDouble())
+    }
+}
+</code></pre>
+</div>
+</body>
+</html>
